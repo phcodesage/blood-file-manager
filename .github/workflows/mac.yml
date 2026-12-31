@@ -1,0 +1,49 @@
+# Builds the app, then opens it on the oldest macOS that GitHub offers, on both kinds of Mac.
+name: Mac
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Blood
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | BLOOD_VERSION=0.0.28 sh
+          git init -q "$HOME/blood" && cd "$HOME/blood"
+          git fetch -q --depth 1 https://github.com/anomalyco/blood 625d71bf7b6ad5b1fa9f9bbfedab346d34f6f8bb
+          git checkout -q FETCH_HEAD
+      - run: scripts/build-mac.sh
+      - name: Test
+        run: cd "$HOME/blood" && "$HOME/.blood/bin/blood" test apps/fileman/
+      - run: ditto -c -k --keepParent "dist/Blood File Manager.app" app.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app.zip }
+  open:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: Open the app and check that it stays open
+        run: |
+          sw_vers; uname -m
+          ditto -x -k app.zip .
+          "Blood File Manager.app/Contents/MacOS/blood-file-manager" /System/Applications & pid=$!
+          sleep 10
+          screencapture -x screen.png || true
+          kill -0 $pid
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "screen-${{ matrix.os }}", path: screen.png, if-no-files-found: ignore }

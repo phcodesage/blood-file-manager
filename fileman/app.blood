@@ -445,8 +445,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         // Leaves the left end free for the window's close, minimise and zoom buttons.
         v.row("title", ui.Box { h: .Fixed { pt: 18.0 }, gap: 6.0, align: .Center }) { mut v =>
             v.spacer("lights", .Fixed { pt: 60.0 }, .Fixed { pt: 1.0 })
-            v.icon("drop", "drop.fill", ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { tint: .Color { color: rgb(0xdc1f3au32) } })
-            v.text("name", "Files", title)
+            // The app's logo: a drop on a folder, as in assets/logo.svg.
+            v.stack("logo", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 18.0 } }) { mut v =>
+                v.icon("folder", "folder.fill", ui.Size { w: 20.0, h: 18.0 }, ui.IconSpec { pt_size: 15.0, tint: .Color { color: ember } })
+                v.col("over", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.icon("drop", "drop.fill", ui.Size { w: 8.0, h: 8.0 }, ui.IconSpec { pt_size: 7.0, tint: .Color { color: t.text } })
+                }
+            }
+            v.text("name", "Blood File Manager", title)
         }
 
         v.row("tools", ui.Box { h: .Fixed { pt: 30.0 }, gap: 6.0, align: .Center }) { mut v =>
@@ -501,7 +507,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         let ink = k.color()
                         v.row_ix(i, ui.Box { h: .Fixed { pt: ROW }, gap: 10.0, align: .Center, style: if i == sel { row_sel } else { row } }) { mut v =>
                             v.on_click(Msg.Click(i))
-                            v.icon("icon", k.symbol(), ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { tint: .Color { color: ink } })
+                            if k == Kind.App {
+                                // The app's own logo, as in Finder.
+                                v.icon("icon", std.path.join(s.dir, s.items[i].name), ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec { kind: .File, tint: .Native {} })
+                            } else {
+                                v.icon("icon", k.symbol(), ui.Size { w: 20.0, h: 18.0 }, ui.IconSpec { tint: .Color { color: ink } })
+                            }
                             v.text_box("name", s.items[i].name, .Fill, .Hug, name_look)
                             let kind_look = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ink) })
                             v.text_box("kind", if s.items[i].is_link { "${k.label()} link" } else { k.label() }, .Fixed { pt: 110.0 }, .Hug, kind_look)
@@ -579,6 +590,6 @@ pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, ui.WindowHost } {
         let first = State { dir: start_dir(), use_finder: std.os.target() is .MacOs }
         reload(mut first, "")
-        ui.run("Files", 1060.0, 680.0, move first, draw, on)
+        ui.run("Blood File Manager", 1060.0, 680.0, move first, draw, on)
     }
 }

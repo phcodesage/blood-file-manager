@@ -1,13 +1,16 @@
-# Files: a Mac file manager written in Blood
+<img src="assets/logo.png" width="128" alt="The logo: a white drop on a red folder">
 
-A small, fast file manager for macOS, written in [Blood](https://blood-lang.org) and dressed in its colours. Every kind of file has its own icon and colour, so you can spot what you need at a glance.
+# Blood File Manager
 
-![The Files window: a dark list where folders, images, videos, code and other kinds each have their own colour](docs/screenshot.png)
+A small, fast file manager for macOS, on Apple silicon and Intel. It is written in [Blood](https://blood-lang.org) and dressed in its colours. Every kind of file has its own icon and colour, and apps show their own logo, so you can spot what you need at a glance.
+
+![The window: a dark list where folders, images, videos, code and other kinds each have their own colour](docs/screenshot.png)
 
 ## What it does
 
 - Browse folders. Click to select, click again to open. Apps open as apps.
 - Make folders, rename, copy, cut, paste, move to the Trash and show in Finder.
+- Shows every app with its own logo.
 - Colours 15 kinds of item, including folders, images, video, audio, documents, spreadsheets, code and archives.
 - Draws only the rows on screen, so a folder with 10,000 items opens like one with 20.
 
@@ -25,39 +28,47 @@ It never replaces an existing item. Trash goes through Finder so "Put Back" work
 | Cmd+Shift+H | Home |
 | Cmd+Shift+. | Show or hide hidden files |
 
+![A folder of apps, each with its own logo](docs/apps.png)
+
+## Which Macs it runs on
+
+macOS 14.4 or newer, on Apple silicon and on Intel. One app covers both. Blood's own runtime needs a feature that arrived in macOS 14.4, so it can't go lower.
+
+Each change is built and opened on GitHub's macOS 15 machines, one Apple silicon and one Intel. GitHub no longer offers macOS 14 machines, so 14.4 has not been tried on a real Mac.
+
 ## Compared with Finder
 
-Median of four runs on an Apple M2 with 8 GB of memory, macOS 27.0.1, both apps in list view.
+Median of four runs on an Apple M2 with 8 GB of memory, macOS 27.0.1, both apps in list view. Measured with version 0.1.0 on Apple silicon.
 
-| Folder | Files | Finder | Time saved |
+| Folder | Blood File Manager | Finder | Time saved |
 |---|---|---|---|
 | 20 items | 293 ms | 406 ms | 28% |
 | 1,000 items | 307 ms | 412 ms | 26% |
 | 10,000 items | 319 ms | 412 ms | 23% |
 
-The time runs from asking for the folder until 99% of the new window matches its final picture. Files starts from nothing each time, while Finder is already running. Finder's time includes its window animation.
+The time runs from asking for the folder until 99% of the new window matches its final picture. Blood File Manager starts from nothing each time, while Finder is already running. Finder's time includes its window animation.
 
-With 10,000 items open, Files has a memory footprint of 32 MB. Finder's was 221 MB, but Finder also runs the desktop and had other windows open, so the two aren't directly comparable.
+With 10,000 items open, it had a memory footprint of 32 MB. Finder's was 221 MB, but Finder also runs the desktop and had other windows open, so the two aren't directly comparable.
 
 This measures opening a folder in a new window, and nothing else. Finder does far more: search, previews, tags, iCloud, network drives and drag and drop. The raw numbers are in [`bench/results.txt`](bench/results.txt) and the timer is [`bench/timer.swift`](bench/timer.swift).
 
 ## Build it
 
-You need macOS 15 or newer on Apple silicon, and the Xcode Command Line Tools. The app builds inside a copy of the Blood repository, next to the `ui` library it uses.
+To build it you need macOS 15 or newer on Apple silicon, and the Xcode Command Line Tools. The finished app also runs on Intel. It is built inside a copy of the Blood repository, next to the `ui` library it uses.
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh
-export PATH="$HOME/.blood/bin:$PATH"
-
 git clone --depth 1 https://github.com/anomalyco/blood ~/blood
-git clone https://github.com/phcodesage/blood-file-manager
-cp -R blood-file-manager/fileman ~/blood/apps/fileman
 
-cd ~/blood
-blood test apps/fileman/
-blood build --release fileman.main -o ~/Desktop/Files
-~/Desktop/Files
+git clone https://github.com/phcodesage/blood-file-manager
+cd blood-file-manager
+scripts/build-mac.sh
+open "dist/Blood File Manager.app"
 ```
+
+To run the tests after building: `cd ~/blood && ~/.blood/bin/blood test apps/fileman/`
+
+The logo is `assets/logo.svg`. After changing it, run `swift scripts/make-icon.swift`.
 
 It was built with Blood 0.0.28 and Blood commit `625d71bf`. Blood is pre-alpha, so newer versions may need small changes.
 
