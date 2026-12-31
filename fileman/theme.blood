@@ -5,21 +5,45 @@ namespace fileman
 @derive(Copy, Eq, Show)
 pub enum Kind { Folder, App, Image, Video, Audio, Pdf, Document, Sheet, Slides, Code, Data, Archive, Font, Disk, Other }
 
-/// The palette of blood-lang.org: near-black ground, warm off-white ink, blood red.
+/// The palette of blood-lang.org: near-black ground, white ink, grey notes, blood red.
 pub fn blood_theme() -> ui.Theme {
     ui.Theme {
         bg: rgb(0x0a0a0au32)
         surface: rgb(0x131211u32)
-        border: rgb(0x343230u32)
-        text: rgb(0xf4f2eeu32)
-        muted: rgb(0xa8a29au32)
-        subtle: rgb(0x6f6a64u32)
+        border: rgb(0x222120u32)
+        text: rgb(0xffffffu32)
+        muted: rgb(0x8a8a8au32)
+        subtle: rgb(0x686868u32)
         accent: rgb(0xdc1f3au32)
     }
 }
 
 /// Blood's brighter red, for icons and text on the dark ground.
 pub const EMBER: u32 = 0xff4258u32
+
+/// The typefaces of blood-lang.org, which the app carries with it. Without them, for example in
+/// tests, the Mac's own faces stand in.
+@derive(Copy)
+pub struct Faces {
+    /// OpenMono, for nearly everything.
+    pub text: u8 = ui.FACE_MONO
+    /// OpenMono Bold, for words on a red stamp.
+    pub strong: u8 = ui.FACE_BOLD
+    /// OpenMono Condensed, for headings in capitals.
+    pub head: u8 = ui.FACE_SEMIBOLD
+    /// Anton, for the wordmark.
+    pub poster: u8 = ui.FACE_BOLD
+}
+
+/// Loads the typefaces into the window `sh`.
+pub fn load_faces(mut sh: ui.Window) -> Faces needs { ui.WindowHost } {
+    let f = Faces {}
+    if sh.font(ui.FACE_USER, "OpenMonoKinky", 0u8) { f.text = ui.FACE_USER }
+    if sh.font(ui.FACE_USER + 1u8, "OpenMono-Bold", 3u8) { f.strong = ui.FACE_USER + 1u8 }
+    if sh.font(ui.FACE_USER + 2u8, "OpenMono-CondensedMedium", 1u8) { f.head = ui.FACE_USER + 2u8 }
+    if sh.font(ui.FACE_USER + 3u8, "Anton-Regular", 0u8) { f.poster = ui.FACE_USER + 3u8 }
+    f
+}
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
@@ -100,20 +124,20 @@ pub fn Kind.symbol(k: Kind) -> str {
 /// The word shown in the Kind column.
 pub fn Kind.label(k: Kind) -> str {
     match k {
-        .Folder => "Folder"
-        .App => "App"
-        .Image => "Image"
-        .Video => "Video"
-        .Audio => "Audio"
+        .Folder => "folder"
+        .App => "app"
+        .Image => "image"
+        .Video => "video"
+        .Audio => "audio"
         .Pdf => "PDF or book"
-        .Document => "Document"
-        .Sheet => "Spreadsheet"
-        .Slides => "Slides"
-        .Code => "Code"
-        .Data => "Data"
-        .Archive => "Archive"
-        .Font => "Font"
-        .Disk => "Installer"
-        .Other => "File"
+        .Document => "document"
+        .Sheet => "spreadsheet"
+        .Slides => "slides"
+        .Code => "code"
+        .Data => "data"
+        .Archive => "archive"
+        .Font => "font"
+        .Disk => "installer"
+        .Other => "file"
     }
 }

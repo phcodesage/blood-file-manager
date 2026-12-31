@@ -29,13 +29,15 @@ while ms() < 7000 {
   if let f = snap(id!) { frames.append((ms(), f)) }
   if ms() - seen > 1900 { break }
 }
-// Ready: the first moment after which every picture matches the final one in 99% of its pixels.
-var ready = seen
-if let end = frames.last?.1 {
+// Ready: the first moment after which every picture matches the final one, in 99% and in 99.9% of its pixels.
+func ready(_ perMille: Int) -> Double {
+  guard let end = frames.last?.1 else { return seen }
+  var r = seen
   for (t, f) in frames.reversed() {
     var diff = 0; for k in 0..<f.count where abs(Int(f[k]) - Int(end[k])) > 12 { diff += 1 }
-    if diff * 100 > f.count { break }; ready = t
+    if diff * 1000 > f.count * perMille { break }; r = t
   }
+  return r
 }
-print(String(format: "%@ window=%.0f ready=%.0f frames=%d", a[1], seen, ready, frames.count))
+print(String(format: "%@ window=%.0f ready99=%.0f ready999=%.0f frames=%d", a[1], seen, ready(10), ready(1), frames.count))
 proc?.terminate()

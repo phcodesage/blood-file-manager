@@ -3,7 +3,7 @@
 /// Build it as a workspace member of a Blood checkout: copy this folder to `apps/fileman`.
 Package {
     name: "fileman"
-    version: "0.2.0"
+    version: "0.3.0"
     src: "."
     entry: "fileman.main"
     deps: [

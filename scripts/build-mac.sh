@@ -23,11 +23,13 @@ app="$work/Blood File Manager.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create "$work/arm64" "$work/x86_64" -output "$app/Contents/MacOS/blood-file-manager"
 cp "$here/assets/AppIcon.icns" "$app/Contents/Resources/"
+cp -R "$here/assets/fonts" "$app/Contents/Resources/fonts"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>ATSApplicationFontsPath</key><string>fonts</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>blood-file-manager</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -35,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Blood File Manager</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>0.3.0</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>NSAppleEventsUsageDescription</key><string>Used to move items to the Trash through Finder, so Put Back works.</string>

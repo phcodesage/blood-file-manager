@@ -30,6 +30,7 @@ pub struct State {
     pub scroll: f32 = 0.0
     /// The height of the list on screen, as last drawn.
     pub view: f32 = 500.0
+    pub faces: Faces = Faces {}
 }
 
 /// What the user did.
@@ -365,25 +366,23 @@ priv fn trash(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Process } f
 }
 
 /// Everything above and below the rows, in points: title, toolbar, path bar, column names, status.
-const CHROME: f32 = 191.0
+const CHROME: f32 = 190.0
 /// The name box and the gap under it.
 const PROMPT: f32 = 44.0
 
-/// A toolbar button: a tinted symbol and a word. It dims and does nothing while `on` is false.
-priv fn tool(mut v: ui.View<Msg>, key: str, symbol: str, label: str, ink: ui.Color, on: bool, move msg: Msg) {
+/// A toolbar button: a flat panel with a red symbol and a word. It dims and does nothing while
+/// `on` is false.
+priv fn tool(mut v: ui.View<Msg>, face: u8, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
     let t = blood_theme()
     let look = v.style(ui.Style {
-        pad: ui.Insets.xy(10.0, 6.0)
-        radius: 7.0
+        pad: ui.Insets.xy(9.0, 6.0)
         bg: .Some(t.surface)
-        border_w: 1.0
-        border: .Some(t.border)
         color: .Some(t.text)
-        opacity: if on { 1.0 } else { 0.38 }
-        hover_bg: if on { .Some(ui.Color.over_srgb(t.surface, t.accent, 0.28)) } else { .None }
+        opacity: if on { 1.0 } else { 0.4 }
+        hover_bg: if on { .Some(t.border) } else { .None }
         pressed_bg: if on { .Some(ui.Color.over_srgb(t.surface, t.accent, 0.5)) } else { .None }
     })
-    let word = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM) })
+    let word = v.style(ui.Style { font: ui.Font.sized(13.0, face) })
     v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center, style: look }) { mut v =>
         if on {
             v.on_click(move msg)
@@ -391,50 +390,47 @@ priv fn tool(mut v: ui.View<Msg>, key: str, symbol: str, label: str, ink: ui.Col
             let _ = move msg
             v.describe(ui.DISABLED, "")
         }
-        v.icon("icon", symbol, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { tint: .Color { color: ink } })
+        v.icon("icon", symbol, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { tint: .Color { color: t.accent } })
         v.text("word", label, word)
     }
 }
 
 /// Draws the window: title, toolbar, path bar, optional name box, the list and the status line.
+/// The look follows blood-lang.org: one typewriter face on near-black, flat panels, and black
+/// words on a red stamp for what matters most.
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = blood_theme()
+    let f = s.faces
     let ember = rgb(EMBER)
-    let root = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets { left: 16.0, top: 9.0, right: 16.0, bottom: 12.0 } })
-    let title = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
-    let muted = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_REGULAR), color: .Some(t.muted) })
-    let bad = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ember) })
+    let root = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets { left: 16.0, top: 8.0, right: 16.0, bottom: 12.0 } })
+    let title = v.style(ui.Style { font: ui.Font.sized(19.0, f.poster), color: .Some(t.accent) })
+    let muted = v.style(ui.Style { font: ui.Font.sized(13.0, f.text), color: .Some(t.muted) })
+    let bad = v.style(ui.Style { font: ui.Font.sized(13.0, f.text), color: .Some(ember) })
     let crumb = v.style(ui.Style {
-        font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
-        pad: ui.Insets.xy(6.0, 3.0)
-        radius: 5.0
-        color: .Some(t.text)
-        hover_bg: .Some(ui.Color.over_srgb(t.bg, t.accent, 0.3))
+        font: ui.Font.sized(13.5, f.text)
+        pad: ui.Insets.xy(5.0, 2.0)
+        color: .Some(t.muted)
+        hover_bg: .Some(t.border)
         pressed_bg: .Some(ui.Color.over_srgb(t.bg, t.accent, 0.5))
     })
-    let list_box = v.style(ui.Style {
-        radius: 10.0
-        corners: .Squircle
-        bg: .Some(t.surface)
-        border_w: 1.0
-        border: .Some(t.border)
-        clip_children: true
-        pad: ui.Insets.all(6.0)
-    })
+    // The folder you are in: black on a red stamp.
+    let here = v.style(ui.Style { font: ui.Font.sized(13.5, f.strong), pad: ui.Insets.xy(6.0, 2.0), radius: 1.5, bg: .Some(t.accent), color: .Some(t.bg) })
+    let slash = v.style(ui.Style { font: ui.Font.sized(13.5, f.text), color: .Some(t.subtle) })
+    let rule = v.style(ui.Style { bg: .Some(t.border) })
     let row = v.style(ui.Style {
         pad: ui.Insets.xy(10.0, 0.0)
-        radius: 6.0
-        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.06))
+        hover_bg: .Some(t.surface)
         pressed_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.3))
     })
-    let row_sel = v.style(ui.Style {
-        pad: ui.Insets.xy(10.0, 0.0)
-        radius: 6.0
-        bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.42))
-    })
-    let heads = v.style(ui.Style { pad: ui.Insets.xy(17.0, 0.0) })
-    let name_look = v.style(ui.Style { font: ui.Font.sized(13.5, ui.FACE_REGULAR), color: .Some(t.text) })
-    let size_look = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Right), color: .Some(t.muted) })
+    let row_sel = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), radius: 1.5, bg: .Some(t.accent) })
+    let heads = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })
+    let head_look = v.style(ui.Style { font: ui.Font.sized(14.0, f.head), color: .Some(t.muted) })
+    let head_right = v.style(ui.Style { font: ui.Font.aligned(14.0, f.head, .Right), color: .Some(t.muted) })
+    let name_look = v.style(ui.Style { font: ui.Font.sized(14.0, f.text), color: .Some(t.text) })
+    let size_look = v.style(ui.Style { font: ui.Font.aligned(13.0, f.text, .Right), color: .Some(t.muted) })
+    let name_sel = v.style(ui.Style { font: ui.Font.sized(14.0, f.strong), color: .Some(t.bg) })
+    let kind_sel = v.style(ui.Style { font: ui.Font.sized(13.0, f.strong), color: .Some(t.bg) })
+    let size_sel = v.style(ui.Style { font: ui.Font.aligned(13.0, f.strong, .Right), color: .Some(t.bg) })
     let idle = s.mode == Mode.Browse
     let picked = idle && !(s.sel is .None)
     let count = s.items.len()
@@ -443,39 +439,39 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 
     v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
         // Leaves the left end free for the window's close, minimise and zoom buttons.
-        v.row("title", ui.Box { h: .Fixed { pt: 18.0 }, gap: 6.0, align: .Center }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed { pt: 24.0 }, gap: 7.0, align: .Center }) { mut v =>
             v.spacer("lights", .Fixed { pt: 60.0 }, .Fixed { pt: 1.0 })
             // The app's logo: a drop on a folder, as in assets/logo.svg.
             v.stack("logo", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 18.0 } }) { mut v =>
-                v.icon("folder", "folder.fill", ui.Size { w: 20.0, h: 18.0 }, ui.IconSpec { pt_size: 15.0, tint: .Color { color: ember } })
+                v.icon("folder", "folder.fill", ui.Size { w: 20.0, h: 18.0 }, ui.IconSpec { pt_size: 15.0, tint: .Color { color: t.accent } })
                 v.col("over", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.icon("drop", "drop.fill", ui.Size { w: 8.0, h: 8.0 }, ui.IconSpec { pt_size: 7.0, tint: .Color { color: t.text } })
                 }
             }
-            v.text("name", "Blood File Manager", title)
+            v.text("name", "BLOOD FILE MANAGER", title)
         }
 
         v.row("tools", ui.Box { h: .Fixed { pt: 30.0 }, gap: 6.0, align: .Center }) { mut v =>
-            tool(mut v, "up", "arrow.up", "Up", ember, idle, Msg.Up)
-            tool(mut v, "home", "house.fill", "Home", ember, idle, Msg.Home)
-            tool(mut v, "refresh", "arrow.clockwise", "Refresh", ember, idle, Msg.Refresh)
-            tool(mut v, "new", "folder.badge.plus", "New folder", ember, idle, Msg.NewFolder)
-            tool(mut v, "rename", "pencil", "Rename", ember, picked, Msg.Rename)
-            tool(mut v, "copy", "doc.on.doc", "Copy", ember, picked, Msg.Copy)
-            tool(mut v, "cut", "scissors", "Cut", ember, picked, Msg.Cut)
-            tool(mut v, "paste", "doc.on.clipboard", "Paste", ember, idle && !(s.clip is .None), Msg.Paste)
-            tool(mut v, "trash", "trash.fill", "Trash", ember, picked, Msg.Trash)
-            tool(mut v, "reveal", "magnifyingglass", "Show in Finder", ember, idle, Msg.Reveal)
+            tool(mut v, f.text, "up", "arrow.up", "up", idle, Msg.Up)
+            tool(mut v, f.text, "home", "house.fill", "home", idle, Msg.Home)
+            tool(mut v, f.text, "refresh", "arrow.clockwise", "refresh", idle, Msg.Refresh)
+            tool(mut v, f.text, "new", "folder.badge.plus", "new folder", idle, Msg.NewFolder)
+            tool(mut v, f.text, "rename", "pencil", "rename", picked, Msg.Rename)
+            tool(mut v, f.text, "copy", "doc.on.doc", "copy", picked, Msg.Copy)
+            tool(mut v, f.text, "cut", "scissors", "cut", picked, Msg.Cut)
+            tool(mut v, f.text, "paste", "doc.on.clipboard", "paste", idle && !(s.clip is .None), Msg.Paste)
+            tool(mut v, f.text, "trash", "trash.fill", "trash", picked, Msg.Trash)
+            tool(mut v, f.text, "reveal", "arrow.up.right", "finder", idle, Msg.Reveal)
             v.space()
             let eye = if s.show_hidden { "eye.fill" } else { "eye.slash" }
-            tool(mut v, "hidden", eye, if s.show_hidden { "Hidden on" } else { "Hidden off" }, ember, idle, Msg.ToggleHidden)
+            tool(mut v, f.text, "hidden", eye, "hidden", idle, Msg.ToggleHidden)
         }
 
         v.row("path", ui.Box { h: .Fixed { pt: 24.0 }, gap: 2.0, align: .Center }) { mut v =>
             let cs = crumbs(s.dir)
             for i in 0..cs.len() {
-                if i > 1 { v.text("sep${i}", "›", bad) }
-                v.button_styled("c${i}", cs[i].label, crumb, Msg.GoTo(cs[i].path.clone()))
+                if i > 1 { v.text("sep${i}", "/", slash) }
+                v.button_styled("c${i}", cs[i].label, if i + 1 == cs.len() { here } else { crumb }, Msg.GoTo(cs[i].path.clone()))
             }
         }
 
@@ -484,28 +480,30 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.row("prompt", ui.Box { h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center }) { mut v =>
                 v.text("ask", ask, muted)
                 v.field("name", ask, s.input, ui.FieldSpec { w: ui.Sizing.Fixed { pt: 320.0 } }, { move text => Msg.Typed(move text) })
-                tool(mut v, "ok", "checkmark", "OK", ember, true, Msg.Confirm)
-                tool(mut v, "cancel", "xmark", "Cancel", t.muted, true, Msg.Cancel)
+                tool(mut v, f.text, "ok", "checkmark", "OK", true, Msg.Confirm)
+                tool(mut v, f.text, "cancel", "xmark", "cancel", true, Msg.Cancel)
             }
         }
 
         v.row("heads", ui.Box { h: .Fixed { pt: 16.0 }, gap: 10.0, align: .Center, style: heads }) { mut v =>
-            v.text_box("name", "Name", .Fill, .Hug, muted)
-            v.text_box("kind", "Kind", .Fixed { pt: 110.0 }, .Hug, muted)
-            v.text_box("size", "Size", .Fixed { pt: 80.0 }, .Hug, size_look)
+            v.text_box("name", "NAME", .Fill, .Hug, head_look)
+            v.text_box("kind", "KIND", .Fixed { pt: 130.0 }, .Hug, head_look)
+            v.text_box("size", "SIZE", .Fixed { pt: 80.0 }, .Hug, head_right)
         }
 
-        v.col("list", ui.Box { h: .Fixed { pt: view + 14.0 }, style: list_box }) { mut v =>
+        v.col("list", ui.Box { h: .Fixed { pt: view + 7.0 }, gap: 6.0 }) { mut v =>
+            v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule })
             if count == 0 {
-                v.text("empty", "This folder is empty.", muted)
+                v.text("empty", "this folder is empty.", muted)
             } else {
                 let at = visible_rows(s.scroll, count, view)
                 let sel = s.sel ?? std.u64.MAX
                 v.list("rows", ui.Box { h: .Fixed { pt: view } }, at) { mut v =>
                     for i in at.first..at.end {
                         let k = kind_of(s.items[i].name, s.items[i].is_dir)
-                        let ink = k.color()
-                        v.row_ix(i, ui.Box { h: .Fixed { pt: ROW }, gap: 10.0, align: .Center, style: if i == sel { row_sel } else { row } }) { mut v =>
+                        let on = i == sel
+                        let ink = if on { t.bg } else { k.color() }
+                        v.row_ix(i, ui.Box { h: .Fixed { pt: ROW }, gap: 10.0, align: .Center, style: if on { row_sel } else { row } }) { mut v =>
                             v.on_click(Msg.Click(i))
                             if k == Kind.App {
                                 // The app's own logo, as in Finder.
@@ -513,10 +511,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                             } else {
                                 v.icon("icon", k.symbol(), ui.Size { w: 20.0, h: 18.0 }, ui.IconSpec { tint: .Color { color: ink } })
                             }
-                            v.text_box("name", s.items[i].name, .Fill, .Hug, name_look)
-                            let kind_look = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ink) })
-                            v.text_box("kind", if s.items[i].is_link { "${k.label()} link" } else { k.label() }, .Fixed { pt: 110.0 }, .Hug, kind_look)
-                            v.text_box("size", if s.items[i].is_dir { "" } else { format_size(s.items[i].size) }, .Fixed { pt: 80.0 }, .Hug, size_look)
+                            v.text_box("name", s.items[i].name, .Fill, .Hug, if on { name_sel } else { name_look })
+                            let kind_look = if on { kind_sel } else { v.style(ui.Style { font: ui.Font.sized(13.0, f.text), color: .Some(ink) }) }
+                            v.text_box("kind", if s.items[i].is_link { "${k.label()} link" } else { k.label() }, .Fixed { pt: 130.0 }, .Hug, kind_look)
+                            v.text_box("size", if s.items[i].is_dir { "" } else { format_size(s.items[i].size) }, .Fixed { pt: 80.0 }, .Hug, if on { size_sel } else { size_look })
                         }
                     }
                 }
@@ -590,6 +588,12 @@ pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, ui.WindowHost } {
         let first = State { dir: start_dir(), use_finder: std.os.target() is .MacOs }
         reload(mut first, "")
-        ui.run("Blood File Manager", 1060.0, 680.0, move first, draw, on)
+        let sh = ui.Window.open(1060.0, 680.0, "Blood File Manager", .Dark, ui.SurfaceMode.Standard {})
+        if !sh.is_open() { return 2 }
+        defer sh.close()
+        first.faces = load_faces(mut sh)
+        let scene = ui.Scene.new<Msg>(1060.0, 680.0)
+        sh.run_with(mut scene, mut first, 16, draw, on)
+        0
     }
 }
