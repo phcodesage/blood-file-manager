@@ -38,6 +38,7 @@ jobs:
       - name: Open the app and check that it stays open
         run: |
           sw_vers; uname -m
+          system_profiler SPDisplaysDataType | head -20
           ditto -x -k app.zip .
           "Blood File Manager.app/Contents/MacOS/blood-file-manager" /System/Applications & pid=$!
           sleep 10
