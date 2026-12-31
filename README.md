@@ -4,7 +4,7 @@
 
 [See the site and try it in your browser](https://phcodesage.github.io/blood-file-manager/)
 
-A small, fast file manager for macOS, on Apple silicon and Intel. It is written in [Blood](https://blood-lang.org) and dressed in the look of its site, typefaces included. Every kind of file has its own icon and colour, and apps show their own logo, so you can spot what you need at a glance.
+A small, fast file manager for macOS. It is written in [Blood](https://blood-lang.org) and dressed in the look of its site, typefaces included. Every kind of file has its own icon and colour, and apps show their own logo, so you can spot what you need at a glance.
 
 ![The window: a dark list where folders, images, videos, code and other kinds each have their own colour](docs/screenshot.png)
 
@@ -34,9 +34,11 @@ It never replaces an existing item. Trash goes through Finder so "Put Back" work
 
 ## Which Macs it runs on
 
-macOS 14.4 or newer, on Apple silicon and on Intel. One app covers both. Blood's own runtime needs a feature that arrived in macOS 14.4, so it can't go lower.
+Macs with Apple silicon, on macOS 14.4 or newer. Blood's own runtime needs a feature that arrived in macOS 14.4, so it can't go lower.
 
-Each change is built and opened on GitHub's macOS 15 machines, one Apple silicon and one Intel. GitHub no longer offers macOS 14 machines, so 14.4 has not been tried on a real Mac.
+Intel is experimental. The build script makes an app for both, and it opens on GitHub's Intel test machine, but some letters are drawn with pieces missing there. That machine has a virtual graphics card, so a real Intel Mac may be fine. If you try it on one, please open an issue and say what you see.
+
+Each change is sent to GitHub's test machines, to be built and opened on macOS 15 and 26 with Apple silicon and on macOS 15 with Intel. GitHub no longer offers macOS 14 machines, so 14.4 has not been tried on a real Mac.
 
 ## Compared with Finder
 
@@ -54,9 +56,15 @@ With 10,000 items open, it had a memory footprint of 39 MB. Finder's was 209 MB,
 
 This measures opening a folder in a new window, and nothing else. Finder does far more: search, previews, tags, iCloud, network drives and drag and drop. The raw numbers are in [`bench/results.txt`](bench/results.txt) and the timer is [`bench/timer.swift`](bench/timer.swift).
 
+## Download
+
+[Download the app](https://github.com/phcodesage/blood-file-manager/releases/latest/download/Blood-File-Manager.zip), unzip it and move it to Applications. It is for Macs with Apple silicon (M1 or newer) and macOS 14.4 or newer. There is no Intel download yet.
+
+Apple hasn't checked this app, so macOS blocks it the first time you open it. If you trust it, open System Settings, then Privacy & Security, scroll down to the message about Blood File Manager and click Open Anyway.
+
 ## Build it
 
-To build it you need macOS 15 or newer on Apple silicon, and the Xcode Command Line Tools. The finished app also runs on Intel. It is built inside a copy of the Blood repository, next to the `ui` library it uses.
+To build it you need macOS 15 or newer on Apple silicon, and the Xcode Command Line Tools. The finished app also opens on Intel, with the limits above. It is built inside a copy of the Blood repository, next to the `ui` library it uses.
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh
