@@ -1,0 +1,45 @@
+/// Which rows of a long list are on screen. Every row is `ROW` points tall, so a folder of any
+/// size costs only the rows you can see.
+namespace fileman
+
+/// The height of one row, in points.
+pub const ROW: f32 = 30.0
+/// Rows drawn beyond each edge, so a fast scroll never shows a gap.
+pub const SPARE: u64 = 4
+
+/// The furthest the list can scroll.
+pub fn max_scroll(count: u64, view: f32) -> f32 {
+    let most = count.to_f32() * ROW - view
+    if most > 0.0 { most } else { 0.0 }
+}
+
+/// `scroll` kept within the list.
+pub fn clamp_scroll(scroll: f32, count: u64, view: f32) -> f32 {
+    let most = max_scroll(count, view)
+    if !(scroll > 0.0) { 0.0 } else if scroll > most { most } else { scroll }
+}
+
+/// The smallest move from `scroll` that puts row `ix` fully on screen.
+pub fn scroll_to_row(scroll: f32, ix: u64, count: u64, view: f32) -> f32 {
+    let top = ix.to_f32() * ROW
+    let s = if top < scroll { top } else if top + ROW > scroll + view { top + ROW - view } else { scroll }
+    clamp_scroll(s, count, view)
+}
+
+/// The rows to draw for a list of `count` rows scrolled to `scroll` in a space `view` points tall.
+pub fn visible_rows(scroll: f32, count: u64, view: f32) -> ui.ListAt {
+    if count == 0 { return ui.ListAt.none() }
+    let s = clamp_scroll(scroll, count, view)
+    let anchor = (s / ROW).floor().to_u64()
+    if anchor >= count { anchor = count - 1 }
+    let first = if anchor > SPARE { anchor - SPARE } else { 0 }
+    let last = anchor + (view / ROW).floor().to_u64() + 2 + SPARE
+    ui.ListAt {
+        first
+        end: if last < count { last } else { count }
+        anchor
+        top: anchor.to_f32() * ROW - s
+        sticky: .None
+        count
+    }
+}

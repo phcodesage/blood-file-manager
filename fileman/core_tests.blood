@@ -1,0 +1,89 @@
+/// Tests for the pure helpers in `core.blood`.
+namespace fileman
+
+test "size labels" {
+    assert format_size(0) == "0 B"
+    assert format_size(1023) == "1023 B"
+    assert format_size(1024) == "1.0 KB"
+    assert format_size(1536) == "1.5 KB"
+    assert format_size(10 * 1024 * 1024) == "10.0 MB"
+    assert format_size(150 * 1024 * 1024 * 1024) == "150 GB"
+}
+
+test "names that can't be used" {
+    assert name_problem("") is .Some(_)
+    assert name_problem("   ") is .Some(_)
+    assert name_problem("..") is .Some(_)
+    assert name_problem("a/b") is .Some(_)
+    assert name_problem("Report 2026.pdf") is .None
+}
+
+test "copy names keep the extension on files only" {
+    assert copy_name("report.txt", false, 1) == "report copy.txt"
+    assert copy_name("report.txt", false, 2) == "report copy 2.txt"
+    assert copy_name(".zshrc", false, 1) == ".zshrc copy"
+    assert copy_name("My.Folder", true, 1) == "My.Folder copy"
+    assert copy_name("archive.tar.gz", false, 1) == "archive.tar copy.gz"
+}
+
+test "folders sort first, then names ignoring case" {
+    let items: Vec<Entry> = []
+    items.push(Entry { name: "b.txt" })
+    items.push(Entry { name: "Zeta", is_dir: true })
+    items.push(Entry { name: "A.txt" })
+    items.push(Entry { name: "alpha", is_dir: true })
+    sort_entries(mut items)
+    assert items[0].name == "alpha"
+    assert items[1].name == "Zeta"
+    assert items[2].name == "A.txt"
+    assert items[3].name == "b.txt"
+}
+
+test "path bar and parents" {
+    let cs = crumbs("/Users/ana/Documents")
+    assert cs.len() == 4
+    assert cs[0].path == "/"
+    assert cs[1].label == "Users"
+    assert cs[3].path == "/Users/ana/Documents"
+    assert parent_dir("/Users/ana") == "/Users"
+    assert parent_dir("/Users") == "/"
+    assert parent_dir("/") == "/"
+    assert base_name("/Users/ana/notes.md") == "notes.md"
+}
+
+test "a folder counts as inside itself, a sibling with a longer name does not" {
+    assert is_inside("/a/b", "/a/b")
+    assert is_inside("/a/b/c", "/a/b")
+    assert !is_inside("/a/bc", "/a/b")
+    assert !is_inside("/a", "/a/b")
+}
+
+test "each kind of file gets its own colour and label" {
+    assert kind_of("Photos", true) == Kind.Folder
+    assert kind_of("Safari.app", true) == Kind.App
+    assert kind_of("IMG_01.HEIC", false) == Kind.Image
+    assert kind_of("main.blood", false) == Kind.Code
+    assert kind_of("budget.xlsx", false) == Kind.Sheet
+    assert kind_of("backup.tar.gz", false) == Kind.Archive
+    assert kind_of("README", false) == Kind.Other
+    assert kind_of(".zshrc", false) == Kind.Other
+    assert Kind.Image.color() != Kind.Video.color()
+}
+
+test "a long list draws only the rows on screen" {
+    let top = visible_rows(0.0, 10000, 300.0)
+    assert top.first == 0 && top.end < 20
+    let mid = visible_rows(3000.0, 10000, 300.0)
+    assert mid.anchor == 100 && mid.first < 100 && mid.end > 110 && mid.end < 120
+    let past = visible_rows(9999999.0, 10000, 300.0)
+    assert past.end == 10000 && past.anchor == 9990
+    assert visible_rows(0.0, 3, 300.0).end == 3
+    assert visible_rows(0.0, 0, 300.0).end == 0
+}
+
+test "the selected row is kept in sight" {
+    assert scroll_to_row(0.0, 5, 100, 300.0) == 0.0
+    assert scroll_to_row(0.0, 10, 100, 300.0) == 30.0
+    assert scroll_to_row(600.0, 10, 100, 300.0) == 300.0
+    assert clamp_scroll(-20.0, 100, 300.0) == 0.0
+}

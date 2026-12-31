@@ -1,0 +1,119 @@
+/// How the app looks: Blood's own colours, and a colour, icon and label for each kind of file.
+namespace fileman
+
+/// What an item is, judged by its name. It decides the row's icon, colour and Kind label.
+@derive(Copy, Eq, Show)
+pub enum Kind { Folder, App, Image, Video, Audio, Pdf, Document, Sheet, Slides, Code, Data, Archive, Font, Disk, Other }
+
+/// The palette of blood-lang.org: near-black ground, warm off-white ink, blood red.
+pub fn blood_theme() -> ui.Theme {
+    ui.Theme {
+        bg: rgb(0x0a0a0au32)
+        surface: rgb(0x131211u32)
+        border: rgb(0x343230u32)
+        text: rgb(0xf4f2eeu32)
+        muted: rgb(0xa8a29au32)
+        subtle: rgb(0x6f6a64u32)
+        accent: rgb(0xdc1f3au32)
+    }
+}
+
+/// Blood's brighter red, for icons and text on the dark ground.
+pub const EMBER: u32 = 0xff4258u32
+
+pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+/// The ending of `name` in lower case without its dot, or `""`.
+priv fn ending(name: str) -> str {
+    let (_, ext) = split_ext(name)
+    let low = std.text.ascii_lower_str(ext)
+    if low.is_empty() { "" } else { low[1..low.len()].clone() }
+}
+
+/// Whether the item is a Mac app: a folder that opens as a program, not as a folder.
+pub fn is_app(name: str, is_dir: bool) -> bool { is_dir && ending(name) == "app" }
+
+/// The kind of the item called `name`.
+pub fn kind_of(name: str, is_dir: bool) -> Kind {
+    if is_app(name, is_dir) { return .App }
+    if is_dir { return .Folder }
+    let ext = ending(name)
+    match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "svg" | "bmp" | "tif" | "tiff" | "ico" | "icns" | "avif" | "raw" | "dng" | "psd" | "ai" | "fig" | "sketch" => .Image
+        "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "mpg" | "mpeg" | "3gp" => .Video
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" | "aiff" | "mid" => .Audio
+        "pdf" | "epub" => .Pdf
+        "txt" | "md" | "rtf" | "doc" | "docx" | "pages" | "odt" | "log" | "tex" => .Document
+        "xls" | "xlsx" | "csv" | "tsv" | "numbers" | "ods" => .Sheet
+        "ppt" | "pptx" | "key" | "odp" => .Slides
+        "blood" | "c" | "h" | "cc" | "cpp" | "hpp" | "m" | "mm" | "rs" | "go" | "py" | "rb" | "php" | "java" | "kt" | "kts" | "swift" | "dart" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "vue" | "svelte" | "html" | "htm" | "css" | "scss" | "sh" | "zsh" | "bash" | "lua" | "sql" | "gradle" => .Code
+        "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "env" | "plist" | "lock" | "db" | "sqlite" | "properties" => .Data
+        "zip" | "gz" | "tgz" | "tar" | "bz2" | "xz" | "zst" | "7z" | "rar" | "jar" => .Archive
+        "ttf" | "otf" | "woff" | "woff2" | "ttc" => .Font
+        "dmg" | "pkg" | "iso" | "apk" | "aab" | "ipa" | "img" => .Disk
+        _ => .Other
+    }
+}
+
+/// The colour of a kind. Each one reads clearly on the dark list.
+pub fn Kind.color(k: Kind) -> ui.Color {
+    rgb(match k {
+        .Folder => EMBER
+        .App => 0xcdb8ffu32
+        .Image => 0x4fd1a5u32
+        .Video => 0xb48affu32
+        .Audio => 0xff8fd0u32
+        .Pdf => 0xff8a5cu32
+        .Document => 0x7db7ffu32
+        .Sheet => 0x6fce6fu32
+        .Slides => 0xffb53cu32
+        .Code => 0x5ad4e6u32
+        .Data => 0xffe6a3u32
+        .Archive => 0xd9a679u32
+        .Font => 0xf1d5e3u32
+        .Disk => 0x9fb4c7u32
+        .Other => 0xa8a29au32
+    })
+}
+
+/// The macOS symbol drawn for a kind.
+pub fn Kind.symbol(k: Kind) -> str {
+    match k {
+        .Folder => "folder.fill"
+        .App => "app.fill"
+        .Image => "photo.fill"
+        .Video => "film.fill"
+        .Audio => "music.note"
+        .Pdf => "book.closed.fill"
+        .Document => "doc.text.fill"
+        .Sheet => "tablecells.fill"
+        .Slides => "chart.bar.fill"
+        .Code => "chevron.left.forwardslash.chevron.right"
+        .Data => "curlybraces"
+        .Archive => "archivebox.fill"
+        .Font => "textformat"
+        .Disk => "shippingbox.fill"
+        .Other => "doc.fill"
+    }
+}
+
+/// The word shown in the Kind column.
+pub fn Kind.label(k: Kind) -> str {
+    match k {
+        .Folder => "Folder"
+        .App => "App"
+        .Image => "Image"
+        .Video => "Video"
+        .Audio => "Audio"
+        .Pdf => "PDF or book"
+        .Document => "Document"
+        .Sheet => "Spreadsheet"
+        .Slides => "Slides"
+        .Code => "Code"
+        .Data => "Data"
+        .Archive => "Archive"
+        .Font => "Font"
+        .Disk => "Installer"
+        .Other => "File"
+    }
+}

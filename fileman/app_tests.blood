@@ -1,0 +1,223 @@
+/// Tests for the file actions, run through `update` on an in-memory disk (`std.sys.MemFs`), so
+/// they touch no real files. `std.sys.Process.Test` stands in for `open` and Finder.
+namespace fileman
+
+priv fn names(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in s.items { out.push(e.name.clone()) }
+    out
+}
+
+priv fn select(mut s: State, name: str) {
+    for i in 0..s.items.len() {
+        if s.items[i].name == name { s.sel = .Some(i) }
+    }
+}
+
+priv fn start(dir: str) -> State needs { std.sys.Fs } {
+    let s = State { dir: dir.clone(), use_finder: false }
+    reload(mut s, "")
+    s
+}
+
+test "list a folder, folders first, hidden items left out" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/ana/Pics")?
+        std.sys.write_text("/home/ana/notes.txt", "hello")?
+        std.sys.write_text("/home/ana/.secret", "x")?
+        let items = list_dir("/home/ana", false)?
+        assert items.len() == 2
+        assert items[0].name == "Pics" && items[0].is_dir
+        assert items[1].name == "notes.txt" && items[1].size == 5
+        assert list_dir("/home/ana", true)?.len() == 3
+    }
+}
+
+test "make a folder, then rename it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w")?
+        let s = start("/w")
+        assert update(mut s, .NewFolder)
+        let _ = update(mut s, .Typed("Drafts"))
+        let _ = update(mut s, .Confirm)
+        assert !s.status_bad
+        assert s.mode == Mode.Browse
+        assert std.sys.Fs.exists("/w/Drafts")?
+        assert selected_name(s) == "Drafts"
+
+        assert update(mut s, .Rename)
+        let _ = update(mut s, .Typed("Final"))
+        let _ = update(mut s, .Confirm)
+        assert std.sys.Fs.exists("/w/Final")?
+        assert !std.sys.Fs.exists("/w/Drafts")?
+    }
+}
+
+test "a taken name or a slash is refused and the name box stays open" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/Taken")?
+        let s = start("/w")
+        let _ = update(mut s, .NewFolder)
+        let _ = update(mut s, .Typed("Taken"))
+        let _ = update(mut s, .Confirm)
+        assert s.status_bad
+        assert s.mode == Mode.NewFolder
+        let _ = update(mut s, .Typed("a/b"))
+        let _ = update(mut s, .Confirm)
+        assert s.status_bad
+        assert names(s).len() == 1
+    }
+}
+
+test "copy a folder into the same folder makes a copy" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/Album/inner")?
+        std.sys.write_text("/w/Album/inner/a.txt", "A")?
+        let s = start("/w")
+        select(mut s, "Album")
+        let _ = update(mut s, .Copy)
+        let _ = update(mut s, .Paste)
+        assert !s.status_bad
+        assert std.sys.Fs.read_text("/w/Album copy/inner/a.txt")? == "A"
+        assert std.sys.Fs.exists("/w/Album/inner/a.txt")?
+        let _ = update(mut s, .Paste)
+        assert std.sys.Fs.exists("/w/Album copy 2")?
+    }
+}
+
+test "cut and paste moves an item to another folder" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/To")?
+        std.sys.write_text("/w/file.txt", "F")?
+        let s = start("/w")
+        select(mut s, "file.txt")
+        let _ = update(mut s, .Cut)
+        let _ = update(mut s, .GoTo("/w/To"))
+        let _ = update(mut s, .Paste)
+        assert !s.status_bad
+        assert std.sys.Fs.read_text("/w/To/file.txt")? == "F"
+        assert !std.sys.Fs.exists("/w/file.txt")?
+        assert s.clip is .None
+    }
+}
+
+test "a folder can't be pasted inside itself" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/Box")?
+        let s = start("/w")
+        select(mut s, "Box")
+        let _ = update(mut s, .Copy)
+        let _ = update(mut s, .GoTo("/w/Box"))
+        let _ = update(mut s, .Paste)
+        assert s.status_bad
+        assert std.sys.Fs.list("/w/Box")?.is_empty()
+    }
+}
+
+test "move to trash puts the item in the home Trash, never deletes it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Env.Test.set("HOME", "/home/ana")
+        std.sys.Fs.make_dir_all("/home/ana/w")?
+        std.sys.write_text("/home/ana/w/old.txt", "1")?
+        std.sys.write_text("/home/ana/w/zz.txt", "2")?
+        std.sys.Fs.make_dir_all("/home/ana/.Trash")?
+        std.sys.write_text("/home/ana/.Trash/old.txt", "older")?
+        let s = start("/home/ana/w")
+        select(mut s, "old.txt")
+        let _ = update(mut s, .Trash)
+        assert !s.status_bad
+        assert !std.sys.Fs.exists("/home/ana/w/old.txt")?
+        assert std.sys.Fs.read_text("/home/ana/.Trash/old copy.txt")? == "1"
+        assert std.sys.Fs.read_text("/home/ana/.Trash/old.txt")? == "older"
+        assert selected_name(s) == "zz.txt"
+    }
+}
+
+test "up goes to the parent folder and selects where it came from" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/a")?
+        std.sys.Fs.make_dir_all("/w/b")?
+        let s = start("/w/b")
+        let _ = update(mut s, .Up)
+        assert s.dir == "/w"
+        assert selected_name(s) == "b"
+        let _ = update(mut s, .Click(0))
+        let _ = update(mut s, .Click(0))
+        assert s.dir == "/w/a"
+    }
+}
+
+test "the window draws without a screen" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w/a")?
+        std.sys.write_text("/w/b.txt", "hi")?
+        let s = start("/w")
+        let scene = ui.Scene.open<Msg>(64, 1060.0, 680.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        assert scene.rect_of(ui.key("root").child("list")) is .Some(_)
+    }
+}
+
+test "a folder can't be pasted inside itself through a link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/w/Box")?
+        std.sys.Fs.symlink("/w/Box", "/w/Link")?
+        let s = start("/w")
+        select(mut s, "Box")
+        let _ = update(mut s, .Copy)
+        let _ = update(mut s, .GoTo("/w/Link"))
+        let _ = update(mut s, .Paste)
+        assert s.status_bad
+        assert std.sys.Fs.list("/w/Box")?.is_empty()
+    }
+}
+
+test "trashing a link moves the link and never asks Finder, so the original stays" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        std.sys.Env.Test.set("HOME", "/home/ana")
+        std.sys.Fs.make_dir_all("/home/ana/w")?
+        std.sys.write_text("/home/ana/w/real.txt", "keep")?
+        std.sys.Fs.symlink("/home/ana/w/real.txt", "/home/ana/w/link.txt")?
+        let s = start("/home/ana/w")
+        s.use_finder = true
+        select(mut s, "link.txt")
+        let _ = update(mut s, .Trash)
+        assert !s.status_bad
+        assert std.sys.Fs.read_text("/home/ana/w/real.txt")? == "keep"
+        assert !std.sys.Fs.exists("/home/ana/w/link.txt")?
+        assert std.sys.Fs.exists("/home/ana/.Trash/link.txt")?
+    }
+}
+
+test "ten thousand items: only visible rows are drawn, and the wheel and arrow keys move the list" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test } {
+        let s = State {}
+        for i in 0..10000u64 { s.items.push(Entry { name: "file ${i}.txt" }) }
+        let scene = ui.Scene.open<Msg>(512, 1060.0, 680.0)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        assert scene.slab.v.node_count() < 400
+
+        scene.input_with(mut s, .Wheel { x: 400.0, y: 400.0, dy: 900.0 }, draw, on)
+        assert s.scroll == 900.0
+        scene.input_with(mut s, .Key { key: .Down }, draw, on)
+        assert s.sel is .Some(ix) && ix == 0
+        assert s.scroll == 0.0
+        for _ in 0..40 { scene.input_with(mut s, .Key { key: .Down }, draw, on) }
+        assert s.sel is .Some(far) && far == 40
+        assert s.scroll > 0.0
+    }
+}
+
+test "changing only the case of a name works, but never replaces another item" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w")?
+        std.sys.write_text("/w/notes", "mine")?
+        assert rename_entry("/w", "notes", "Notes")? == "/w/Notes"
+        std.sys.write_text("/w/notes", "other")?
+        assert (try rename_entry("/w", "notes", "Notes")) is .Err(_)
+        assert std.sys.Fs.read_text("/w/Notes")? == "mine"
+    }
+}

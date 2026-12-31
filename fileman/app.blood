@@ -1,0 +1,584 @@
+/// The window: state, messages, what each button does (`update`) and what it looks like (`draw`).
+namespace fileman
+
+/// What the bar above the list is asking for.
+@derive(Copy, Eq)
+pub enum Mode { Browse, NewFolder, Rename }
+
+/// An item picked with Copy or Cut, waiting for Paste.
+pub struct Clip {
+    pub path: str
+    pub name: str
+    pub is_dir: bool
+    pub cut: bool
+}
+
+/// Everything the window shows.
+pub struct State {
+    pub dir: str = "/"
+    pub items: Vec<Entry> = []
+    pub sel: Option<u64> = .None
+    pub show_hidden: bool = false
+    pub mode: Mode = .Browse
+    pub input: str = ""
+    pub clip: Option<Clip> = .None
+    pub status: str = ""
+    pub status_bad: bool = false
+    /// Finder does the trashing on a Mac (so "Put Back" works); tests turn it off.
+    pub use_finder: bool = true
+    /// How far the list has scrolled, in points.
+    pub scroll: f32 = 0.0
+    /// The height of the list on screen, as last drawn.
+    pub view: f32 = 500.0
+}
+
+/// What the user did.
+pub enum Msg {
+    Click(u64)
+    /// Select the row above or below. Each carries the list's height, to keep the row in sight.
+    Prev(f32)
+    Next(f32)
+    /// Scroll by `dy` points in a list `view` points tall.
+    Wheel { dy: f32, view: f32 }
+    OpenSelected
+    Up
+    Home
+    GoTo(str)
+    Refresh
+    ToggleHidden
+    NewFolder
+    Rename
+    Typed(str)
+    Confirm
+    Cancel
+    Copy
+    Cut
+    Paste
+    Trash
+    Reveal
+}
+
+/// The selected item, if any.
+pub fn State.selected(s: State) -> Option<Entry> {
+    let .Some(ix) = s.sel else { return .None }
+    s.items.get_cloned(ix)
+}
+
+/// Reads the current folder again, keeping the selection on `keep` when it is still there.
+pub fn reload(mut s: State, keep: str) needs { std.sys.Fs } {
+    let r = try list_dir(s.dir, s.show_hidden)
+    match move r {
+        .Ok(items) => s.items = move items
+        .Err(e) => {
+            s.items = []
+            s.status = "Can't open this folder: ${err_text(e)}"
+            s.status_bad = true
+        }
+    }
+    s.sel = .None
+    if !keep.is_empty() {
+        for i in 0..s.items.len() {
+            if s.items[i].name == keep { s.sel = .Some(i) }
+        }
+    }
+    show_selected(mut s)
+}
+
+/// Scrolls just enough to keep the selected row, if any, on screen.
+priv fn show_selected(mut s: State) {
+    let n = s.items.len()
+    s.scroll = if s.sel is .Some(ix) { scroll_to_row(s.scroll, ix, n, s.view) } else { clamp_scroll(s.scroll, n, s.view) }
+}
+
+/// Opens `path` in the window.
+pub fn navigate(mut s: State, path: str, keep: str) needs { std.sys.Fs } {
+    s.dir = path.clone()
+    s.scroll = 0.0
+    s.mode = .Browse
+    s.input = ""
+    reload(mut s, keep)
+}
+
+/// Plain words for a failed action.
+pub fn err_text(e: std.sys.IoError) -> str {
+    let name = base_name(e.path)
+    match e.kind {
+        std.sys.IoKind.NotFound => "${name} isn't there any more."
+        std.sys.IoKind.Exists => "Something called ${name} is already there."
+        std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted => "macOS didn't allow access to ${name}."
+        std.sys.IoKind.Invalid => "That can't be done with ${name}."
+        std.sys.IoKind.NotEmpty => "${name} isn't empty."
+        std.sys.IoKind.Other { code } if code == -1 => e.path.clone()
+        _ => "${e}"
+    }
+}
+
+priv fn say(mut s: State, text: str) {
+    s.status = text.clone()
+    s.status_bad = false
+}
+
+
+priv fn complain(mut s: State, text: str) {
+    s.status = text.clone()
+    s.status_bad = true
+}
+
+/// The selected item's name, or `""`.
+priv fn selected_name(s: State) -> str {
+    if s.selected() is .Some(e) { e.name.clone() } else { "" }
+}
+
+/// Applies one message. Answers `true` when the name box just opened and should take focus.
+/// A failed action leaves its reason in the status line and changes nothing else.
+pub fn update(mut s: State, move msg: Msg) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if msg is .Wheel { dy, view } {
+        s.view = view
+        s.scroll = clamp_scroll(s.scroll + dy, s.items.len(), view)
+        return false
+    }
+    s.status = ""
+    s.status_bad = false
+    let r = try apply(mut s, move msg)
+    match move r {
+        .Ok(focus) => focus
+        .Err(e) => {
+            complain(mut s, err_text(e))
+            false
+        }
+    }
+}
+
+priv fn apply(mut s: State, move msg: Msg) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    match move msg {
+        .Click(ix) => {
+            if s.sel is .Some(cur) && cur == ix {
+                open_selected(mut s)?
+            } else if ix < s.items.len() {
+                s.sel = .Some(ix)
+            }
+            false
+        }
+        .Wheel { .. } => false
+        .Prev(view) => {
+            s.view = view
+            if !s.items.is_empty() {
+                s.sel = .Some(if s.sel is .Some(cur) { if cur > 0 { cur - 1 } else { 0 } } else { 0 })
+                show_selected(mut s)
+            }
+            false
+        }
+        .Next(view) => {
+            s.view = view
+            if !s.items.is_empty() {
+                let last = s.items.len() - 1
+                s.sel = .Some(if s.sel is .Some(cur) { if cur < last { cur + 1 } else { last } } else { 0 })
+                show_selected(mut s)
+            }
+            false
+        }
+        .OpenSelected => {
+            open_selected(mut s)?
+            false
+        }
+        .Up => {
+            if s.dir != "/" {
+                let child = base_name(s.dir)
+                let up = parent_dir(s.dir)
+                navigate(mut s, up, child)
+            }
+            false
+        }
+        .Home => {
+            let home = home_dir()
+            navigate(mut s, home, "")
+            false
+        }
+        .GoTo(path) => {
+            navigate(mut s, path, "")
+            false
+        }
+        .Refresh => {
+            let keep = selected_name(s)
+            reload(mut s, keep)
+            false
+        }
+        .ToggleHidden => {
+            let keep = selected_name(s)
+            s.show_hidden = !s.show_hidden
+            reload(mut s, keep)
+            false
+        }
+        .NewFolder => {
+            s.mode = .NewFolder
+            s.input = "untitled folder"
+            true
+        }
+        .Rename => {
+            let .Some(item) = s.selected() else {
+                complain(mut s, "Pick an item to rename first.")
+                return false
+            }
+            s.mode = .Rename
+            s.input = item.name.clone()
+            true
+        }
+        .Typed(text) => {
+            s.input = move text
+            false
+        }
+        .Confirm => {
+            confirm(mut s)?
+            false
+        }
+        .Cancel => {
+            s.mode = .Browse
+            s.input = ""
+            false
+        }
+        .Copy => {
+            pick_clip(mut s, false)
+            false
+        }
+        .Cut => {
+            pick_clip(mut s, true)
+            false
+        }
+        .Paste => {
+            paste(mut s)?
+            false
+        }
+        .Trash => {
+            trash(mut s)?
+            false
+        }
+        .Reveal => {
+            let path = if s.selected() is .Some(e) { std.path.join(s.dir, e.name) } else { s.dir.clone() }
+            reveal_path(path)?
+            false
+        }
+    }
+}
+
+/// Opens the selected folder in the window, or the selected file in its default app.
+priv fn open_selected(mut s: State) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let .Some(item) = s.selected() else { return }
+    let path = std.path.join(s.dir, item.name)
+    if item.is_dir && !is_app(item.name, true) {
+        navigate(mut s, path, "")
+    } else {
+        open_path(path)?
+        say(mut s, "Opened ${item.name}.")
+    }
+}
+
+/// Finishes "New Folder" or "Rename" with the typed name. On failure the name box stays open.
+priv fn confirm(mut s: State) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if name_problem(s.input) is .Some(problem) {
+        complain(mut s, problem)
+        return
+    }
+    let name = s.input.trim()
+    match s.mode {
+        Mode.NewFolder => {
+            let _ = make_folder(s.dir, name)?
+            s.mode = .Browse
+            reload(mut s, name)
+            say(mut s, "Made the folder ${name}.")
+        }
+        Mode.Rename => {
+            let .Some(item) = s.selected() else {
+                s.mode = .Browse
+                return
+            }
+            let _ = rename_entry(s.dir, item.name, name)?
+            s.mode = .Browse
+            reload(mut s, name)
+            say(mut s, "Renamed ${item.name} to ${name}.")
+        }
+        Mode.Browse => {}
+    }
+}
+
+/// Remembers the selected item for Paste: a copy, or a move when `cut` is set.
+priv fn pick_clip(mut s: State, cut: bool) {
+    let .Some(item) = s.selected() else {
+        complain(mut s, "Pick an item first.")
+        return
+    }
+    let path = std.path.join(s.dir, item.name)
+    s.clip = .Some(Clip { path, name: item.name.clone(), is_dir: item.is_dir, cut })
+    let verb = if cut { "move" } else { "copy" }
+    say(mut s, "Ready to ${verb} ${item.name}. Open another folder and choose Paste.")
+}
+
+/// Copies or moves the remembered item into the current folder. A copy into the same folder
+/// gets a "copy" name; a move never replaces an item with the same name.
+priv fn paste(mut s: State) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(c) = s.clip.clone() else {
+        complain(mut s, "Copy or cut an item first.")
+        return
+    }
+    // Compare real paths, so a link that leads back into the folder is caught too.
+    if c.is_dir && is_inside(std.sys.Fs.resolve(s.dir)?, std.sys.Fs.resolve(c.path)?) {
+        complain(mut s, "A folder can't go inside itself.")
+        return
+    }
+    if c.cut {
+        let to = std.path.join(s.dir, c.name)
+        if to == c.path {
+            s.clip = .None
+            say(mut s, "${c.name} is already in this folder.")
+            return
+        }
+        move_entry(c.path, to)?
+        s.clip = .None
+        reload(mut s, c.name)
+        say(mut s, "Moved ${c.name} here.")
+    } else {
+        let to = free_path(s.dir, c.name, c.is_dir)?
+        copy_tree(c.path, to)?
+        let made = base_name(to)
+        reload(mut s, made)
+        say(mut s, "Copied ${c.name} here as ${made}.")
+    }
+}
+
+/// Moves the selected item to the Trash and selects the item that took its place.
+priv fn trash(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let .Some(item) = s.selected() else {
+        complain(mut s, "Pick an item to move to the Trash first.")
+        return
+    }
+    let path = std.path.join(s.dir, item.name)
+    trash_entry(path, s.use_finder)?
+    let clip_hit = if s.clip is .Some(c) { c.path == path } else { false }
+    if clip_hit { s.clip = .None }
+    let was = s.sel ?? 0
+    reload(mut s, "")
+    if !s.items.is_empty() {
+        let last = s.items.len() - 1
+        s.sel = .Some(if was < last { was } else { last })
+        show_selected(mut s)
+    }
+    say(mut s, "Moved ${item.name} to the Trash.")
+}
+
+/// Everything above and below the rows, in points: title, toolbar, path bar, column names, status.
+const CHROME: f32 = 191.0
+/// The name box and the gap under it.
+const PROMPT: f32 = 44.0
+
+/// A toolbar button: a tinted symbol and a word. It dims and does nothing while `on` is false.
+priv fn tool(mut v: ui.View<Msg>, key: str, symbol: str, label: str, ink: ui.Color, on: bool, move msg: Msg) {
+    let t = blood_theme()
+    let look = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 6.0)
+        radius: 7.0
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        color: .Some(t.text)
+        opacity: if on { 1.0 } else { 0.38 }
+        hover_bg: if on { .Some(ui.Color.over_srgb(t.surface, t.accent, 0.28)) } else { .None }
+        pressed_bg: if on { .Some(ui.Color.over_srgb(t.surface, t.accent, 0.5)) } else { .None }
+    })
+    let word = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM) })
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center, style: look }) { mut v =>
+        if on {
+            v.on_click(move msg)
+        } else {
+            let _ = move msg
+            v.describe(ui.DISABLED, "")
+        }
+        v.icon("icon", symbol, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { tint: .Color { color: ink } })
+        v.text("word", label, word)
+    }
+}
+
+/// Draws the window: title, toolbar, path bar, optional name box, the list and the status line.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = blood_theme()
+    let ember = rgb(EMBER)
+    let root = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets { left: 16.0, top: 9.0, right: 16.0, bottom: 12.0 } })
+    let title = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let muted = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_REGULAR), color: .Some(t.muted) })
+    let bad = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ember) })
+    let crumb = v.style(ui.Style {
+        font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
+        pad: ui.Insets.xy(6.0, 3.0)
+        radius: 5.0
+        color: .Some(t.text)
+        hover_bg: .Some(ui.Color.over_srgb(t.bg, t.accent, 0.3))
+        pressed_bg: .Some(ui.Color.over_srgb(t.bg, t.accent, 0.5))
+    })
+    let list_box = v.style(ui.Style {
+        radius: 10.0
+        corners: .Squircle
+        bg: .Some(t.surface)
+        border_w: 1.0
+        border: .Some(t.border)
+        clip_children: true
+        pad: ui.Insets.all(6.0)
+    })
+    let row = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 0.0)
+        radius: 6.0
+        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.06))
+        pressed_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.3))
+    })
+    let row_sel = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 0.0)
+        radius: 6.0
+        bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.42))
+    })
+    let heads = v.style(ui.Style { pad: ui.Insets.xy(17.0, 0.0) })
+    let name_look = v.style(ui.Style { font: ui.Font.sized(13.5, ui.FACE_REGULAR), color: .Some(t.text) })
+    let size_look = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Right), color: .Some(t.muted) })
+    let idle = s.mode == Mode.Browse
+    let picked = idle && !(s.sel is .None)
+    let count = s.items.len()
+    let room = v.height() - CHROME - (if idle { 0.0 } else { PROMPT })
+    let view = if room > ROW { room } else { ROW }
+
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+        // Leaves the left end free for the window's close, minimise and zoom buttons.
+        v.row("title", ui.Box { h: .Fixed { pt: 18.0 }, gap: 6.0, align: .Center }) { mut v =>
+            v.spacer("lights", .Fixed { pt: 60.0 }, .Fixed { pt: 1.0 })
+            v.icon("drop", "drop.fill", ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { tint: .Color { color: rgb(0xdc1f3au32) } })
+            v.text("name", "Files", title)
+        }
+
+        v.row("tools", ui.Box { h: .Fixed { pt: 30.0 }, gap: 6.0, align: .Center }) { mut v =>
+            tool(mut v, "up", "arrow.up", "Up", ember, idle, Msg.Up)
+            tool(mut v, "home", "house.fill", "Home", ember, idle, Msg.Home)
+            tool(mut v, "refresh", "arrow.clockwise", "Refresh", ember, idle, Msg.Refresh)
+            tool(mut v, "new", "folder.badge.plus", "New folder", ember, idle, Msg.NewFolder)
+            tool(mut v, "rename", "pencil", "Rename", ember, picked, Msg.Rename)
+            tool(mut v, "copy", "doc.on.doc", "Copy", ember, picked, Msg.Copy)
+            tool(mut v, "cut", "scissors", "Cut", ember, picked, Msg.Cut)
+            tool(mut v, "paste", "doc.on.clipboard", "Paste", ember, idle && !(s.clip is .None), Msg.Paste)
+            tool(mut v, "trash", "trash.fill", "Trash", ember, picked, Msg.Trash)
+            tool(mut v, "reveal", "magnifyingglass", "Show in Finder", ember, idle, Msg.Reveal)
+            v.space()
+            let eye = if s.show_hidden { "eye.fill" } else { "eye.slash" }
+            tool(mut v, "hidden", eye, if s.show_hidden { "Hidden on" } else { "Hidden off" }, ember, idle, Msg.ToggleHidden)
+        }
+
+        v.row("path", ui.Box { h: .Fixed { pt: 24.0 }, gap: 2.0, align: .Center }) { mut v =>
+            let cs = crumbs(s.dir)
+            for i in 0..cs.len() {
+                if i > 1 { v.text("sep${i}", "›", bad) }
+                v.button_styled("c${i}", cs[i].label, crumb, Msg.GoTo(cs[i].path.clone()))
+            }
+        }
+
+        if !idle {
+            let ask = if s.mode == Mode.NewFolder { "New folder name" } else { "New name" }
+            v.row("prompt", ui.Box { h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center }) { mut v =>
+                v.text("ask", ask, muted)
+                v.field("name", ask, s.input, ui.FieldSpec { w: ui.Sizing.Fixed { pt: 320.0 } }, { move text => Msg.Typed(move text) })
+                tool(mut v, "ok", "checkmark", "OK", ember, true, Msg.Confirm)
+                tool(mut v, "cancel", "xmark", "Cancel", t.muted, true, Msg.Cancel)
+            }
+        }
+
+        v.row("heads", ui.Box { h: .Fixed { pt: 16.0 }, gap: 10.0, align: .Center, style: heads }) { mut v =>
+            v.text_box("name", "Name", .Fill, .Hug, muted)
+            v.text_box("kind", "Kind", .Fixed { pt: 110.0 }, .Hug, muted)
+            v.text_box("size", "Size", .Fixed { pt: 80.0 }, .Hug, size_look)
+        }
+
+        v.col("list", ui.Box { h: .Fixed { pt: view + 14.0 }, style: list_box }) { mut v =>
+            if count == 0 {
+                v.text("empty", "This folder is empty.", muted)
+            } else {
+                let at = visible_rows(s.scroll, count, view)
+                let sel = s.sel ?? std.u64.MAX
+                v.list("rows", ui.Box { h: .Fixed { pt: view } }, at) { mut v =>
+                    for i in at.first..at.end {
+                        let k = kind_of(s.items[i].name, s.items[i].is_dir)
+                        let ink = k.color()
+                        v.row_ix(i, ui.Box { h: .Fixed { pt: ROW }, gap: 10.0, align: .Center, style: if i == sel { row_sel } else { row } }) { mut v =>
+                            v.on_click(Msg.Click(i))
+                            v.icon("icon", k.symbol(), ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { tint: .Color { color: ink } })
+                            v.text_box("name", s.items[i].name, .Fill, .Hug, name_look)
+                            let kind_look = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ink) })
+                            v.text_box("kind", if s.items[i].is_link { "${k.label()} link" } else { k.label() }, .Fixed { pt: 110.0 }, .Hug, kind_look)
+                            v.text_box("size", if s.items[i].is_dir { "" } else { format_size(s.items[i].size) }, .Fixed { pt: 80.0 }, .Hug, size_look)
+                        }
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+            match e.kind {
+                .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel { dy, view })
+                _ => ui.Reply.Pass
+            }
+        }
+
+        v.row("status", ui.Box { h: .Fixed { pt: 18.0 }, gap: 12.0, align: .Center }) { mut v =>
+            v.text("count", if count == 1 { "1 item" } else { "${count} items" }, muted)
+            if s.clip is .Some(c) {
+                let verb = if c.cut { "Moving" } else { "Copying" }
+                v.text("clip", "${verb}: ${c.name}", muted)
+            }
+            v.space()
+            v.text("msg", s.status, if s.status_bad { bad } else { muted })
+        }
+    }
+
+    // Keyboard shortcuts, as in Finder.
+    if idle {
+        let cmd = ui.Mods { cmd: true }
+        let cmd_shift = ui.Mods { cmd: true, shift: true }
+        v.key(ui.KeyIn.Up, ui.Mods {}, Msg.Prev(view))
+        v.key(ui.KeyIn.Down, ui.Mods {}, Msg.Next(view))
+        v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.Rename)
+        v.key(ui.KeyIn.Down, cmd, Msg.OpenSelected)
+        v.key(ui.KeyIn.Char { ch: 'o' }, cmd, Msg.OpenSelected)
+        v.key(ui.KeyIn.Up, cmd, Msg.Up)
+        v.key(ui.KeyIn.Backspace, cmd, Msg.Trash)
+        v.key(ui.KeyIn.Char { ch: 'c' }, cmd, Msg.Copy)
+        v.key(ui.KeyIn.Char { ch: 'x' }, cmd, Msg.Cut)
+        v.key(ui.KeyIn.Char { ch: 'v' }, cmd, Msg.Paste)
+        v.key(ui.KeyIn.Char { ch: 'n' }, cmd_shift, Msg.NewFolder)
+        v.key(ui.KeyIn.Char { ch: 'N' }, cmd_shift, Msg.NewFolder)
+        v.key(ui.KeyIn.Char { ch: 'h' }, cmd_shift, Msg.Home)
+        v.key(ui.KeyIn.Char { ch: 'H' }, cmd_shift, Msg.Home)
+        v.key(ui.KeyIn.Char { ch: '.' }, cmd_shift, Msg.ToggleHidden)
+        v.key(ui.KeyIn.Char { ch: '>' }, cmd_shift, Msg.ToggleHidden)
+    } else {
+        v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.Confirm)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Cancel)
+    }
+}
+
+/// Handles one message from the window, and focuses the name box when it opens.
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if update(mut s, move msg) {
+        cmds.focus(ui.key("root").child("prompt").child("name"))
+    }
+    move cmds
+}
+
+/// The folder to start in: the first argument when it names a folder, else the home folder.
+pub fn start_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    if args.get_cloned(0) is .Some(p) {
+        if (try std.sys.Fs.stat(p)).ok() is .Some(st) {
+            if st.kind is std.sys.FileKind.Dir { return p }
+        }
+    }
+    home_dir()
+}
+
+/// Opens the file manager window.
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, ui.WindowHost } {
+        let first = State { dir: start_dir(), use_finder: std.os.target() is .MacOs }
+        reload(mut first, "")
+        ui.run("Files", 1060.0, 680.0, move first, draw, on)
+    }
+}

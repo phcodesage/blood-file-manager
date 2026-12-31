@@ -1,0 +1,114 @@
+/// Pure helpers with no file system access: listing order, size labels, name checks,
+/// "copy" names and the path bar.
+namespace fileman
+
+/// One item in a folder listing.
+pub struct Entry {
+    pub name: str
+    pub is_dir: bool = false
+    pub is_link: bool = false
+    pub size: u64 = 0
+}
+
+/// One step of the path bar: the text shown and the folder it opens.
+pub struct Crumb {
+    pub label: str
+    pub path: str
+}
+
+/// Folders first, then names A to Z ignoring case (ties broken by exact name).
+pub fn compare_entries(a: Entry, b: Entry) -> Ordering {
+    if a.is_dir && !b.is_dir { return .Less }
+    if !a.is_dir && b.is_dir { return .Greater }
+    let la = std.text.ascii_lower_str(a.name)
+    let lb = std.text.ascii_lower_str(b.name)
+    match la.cmp(lb) {
+        .Equal => a.name.cmp(b.name)
+        other => other
+    }
+}
+
+/// Sorts a listing the way Finder's list view does by default.
+pub fn sort_entries(mut items: Vec<Entry>) {
+    items.sort_by { a, b => compare_entries(a, b) }
+}
+
+/// Whether a name is hidden on macOS and Linux (starts with a dot).
+pub fn is_hidden_name(name: str) -> bool {
+    name.starts_with(".")
+}
+
+/// A short size label: `512 B`, `1.5 KB`, `12.0 MB`, `140 GB`.
+pub fn format_size(n: u64) -> str {
+    if n < 1024 { return "${n} B" }
+    let units: [str; 5] = ["KB", "MB", "GB", "TB", "PB"]
+    let div: u64 = 1024
+    let i: u64 = 0
+    while i + 1 < 5 && n / div >= 1024 {
+        div *= 1024
+        i += 1
+    }
+    let whole = n / div
+    let tenth = (n % div) * 10 / div
+    if whole >= 100 { "${whole} ${units[i]}" } else { "${whole}.${tenth} ${units[i]}" }
+}
+
+/// Why `name` can't be used for a new or renamed item, or `.None` when it can.
+pub fn name_problem(name: str) -> Option<str> {
+    let t = name.trim()
+    if t.is_empty() { return .Some("Type a name first.") }
+    if t == "." || t == ".." { return .Some("That name is reserved.") }
+    if t.contains("/") { return .Some("A name can't contain a slash.") }
+    if t.len() > 255 { return .Some("That name is too long.") }
+    .None
+}
+
+/// Splits `report.txt` into (`report`, `.txt`). A leading dot (`.zshrc`) is not an extension.
+pub fn split_ext(name: str) -> (str, str) {
+    let n = name.len()
+    let i = n
+    while i > 1 {
+        i -= 1
+        if name.byte(i) == '.' { return (name[0..i].clone(), name[i..n].clone()) }
+    }
+    (name.clone(), "")
+}
+
+/// The name Finder would give the `n`th copy: `report copy.txt`, `report copy 2.txt`.
+/// Folders keep dots in their names (`My.Folder copy`).
+pub fn copy_name(name: str, is_dir: bool, n: u64) -> str {
+    let (stem, ext) = if is_dir { (name.clone(), "") } else { split_ext(name) }
+    let tag = if n <= 1 { " copy" } else { " copy ${n}" }
+    "${stem}${tag}${ext}"
+}
+
+/// The folder above `path` (`/` stays `/`).
+pub fn parent_dir(path: str) -> str {
+    let p = std.path.parent(path) ?? "/"
+    if p.is_empty() { "/" } else { p }
+}
+
+/// The last part of `path` (`/a/b.txt` gives `b.txt`).
+pub fn base_name(path: str) -> str {
+    std.path.file_name(path) ?? path.clone()
+}
+
+/// Whether `dir` is `folder` itself or somewhere inside it, so a folder is never pasted into itself.
+pub fn is_inside(dir: str, folder: str) -> bool {
+    dir == folder || dir.starts_with("${folder}/")
+}
+
+/// The path bar for `path`: `/`, then each folder on the way down.
+pub fn crumbs(path: str) -> Vec<Crumb> {
+    let out: Vec<Crumb> = []
+    out.push(Crumb { label: "/", path: "/" })
+    let acc = ""
+    for part in path.split("/") {
+        if !part.is_empty() {
+            acc.push("/")
+            acc.push(part)
+            out.push(Crumb { label: part.clone(), path: acc.clone() })
+        }
+    }
+    out
+}

@@ -1,0 +1,12 @@
+/// `fileman`: a small native file manager written in Blood. Browse folders, open files with
+/// their default app, make folders, rename, copy, move and move to the Trash.
+/// Build it as a workspace member of a Blood checkout: copy this folder to `apps/fileman`.
+Package {
+    name: "fileman"
+    version: "0.1.0"
+    src: "."
+    entry: "fileman.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+    ]
+}
